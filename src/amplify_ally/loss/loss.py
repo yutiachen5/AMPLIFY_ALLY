@@ -102,45 +102,12 @@ def update_dual_variables(
 
 
 class LengthBinnedEpsilon:
-    """Nonparametric, length-conditional loss threshold for dual ascent.
-
-    A single scalar epsilon makes the dual variable track absolute
-    difficulty, which is confounded with sequence length (see
-    project_length_confound_finding). This replaces it with a per-length-bin
-    threshold refit after each round from that round's own real (first-visit)
-    losses, so a sample only accrues lambda when its loss is worse than
-    typical for other samples of similar length trained around the same
-    point in training — not just whenever it's long or short in absolute
-    terms.
-
-    Bin edges are fixed the first time `update` is called (quantiles of that
-    round's lengths) and reused for every later round, so lookups stay
-    well-defined even for a round whose own length distribution differs.
-    Bin thresholds are refit every round from only the most recently
-    completed round's data (not accumulated across all history), since the
-    model's overall calibration keeps shifting round to round and a stale
-    threshold would silently drift out of step with it.
-
-    Without a margin, a bin's threshold would sit right at that bin's own
-    just-observed mean loss — so by construction, roughly half of next
-    round's samples land above it and half below, and the average
-    constraint violation self-cancels to ~0 every round regardless of how
-    training is actually going. That starves the dual variable of the
-    sustained, one-directional pressure it needs to grow to a meaningful
-    magnitude. `margin` is calibrated once, from round 1's own average
-    violation under the cold-start scalar epsilon (the same gap the
-    original fixed-epsilon design relied on), and held fixed thereafter —
-    so later per-bin thresholds sit that same amount below their own mean,
-    preserving comparable sustained pressure instead of collapsing to zero
-    the moment thresholds become each bin's own recent average.
-    """
-
     def __init__(self, global_epsilon: float, n_bins: int = 50, min_count: int = 50):
         self.global_epsilon = global_epsilon
-        self.n_bins = n_bins
-        self.min_count = min_count
-        self.bin_edges: np.ndarray | None = None  # quantile cut points, set on first update()
-        self.margin: float | None = None  # calibrated once, from the first update() call
+        self.n_bins = n_bins # number of bins
+        self.min_count = min_count # min number of samples a bin should have, otherwise this bin will be weighted half in loss calculation
+        self.bin_edges: np.ndarray | None = None  # the seq len where one bin ends and the next begins. stay None until the first rd is finished.
+        self.margin: float | None = None  # from the first rd, = mean(loss_rd1) - epsilon, fixed for the rest of training
         self.bin_epsilon = np.full(n_bins, global_epsilon, dtype=np.float64)
 
     def _bin_index(self, lengths: np.ndarray) -> np.ndarray:
@@ -165,10 +132,6 @@ class LengthBinnedEpsilon:
             self.bin_edges = np.quantile(lengths, quantiles)
 
         if self.margin is None:
-            # Calibrate once, from this (first) round's own average violation under the
-            # cold-start scalar epsilon. Clamped to >= 0: a negative value would mean
-            # round 1 didn't violate on average (epsilon too loose), and subtracting a
-            # negative margin would raise the bar above the mean instead of below it.
             self.margin = max(0.0, float(losses.mean() - self.global_epsilon))
 
         idx = self._bin_index(lengths)
@@ -179,10 +142,11 @@ class LengthBinnedEpsilon:
             if n == 0:
                 continue
             cell_mean = losses[mask].mean()
-            # Empirical-Bayes shrinkage toward this round's global mean for sparse bins,
-            # so a handful of samples in a rarely-hit length bin can't swing epsilon wildly.
-            shrunk_mean = (n * cell_mean + self.min_count * global_mean) / (n + self.min_count)
-            self.bin_epsilon[b] = shrunk_mean - self.margin
+
+            # n: number of samples fall into the bin
+            # cell_mean: mean of loss of current rd's sample whose len falls in that bin
+            # global_mean: mean of loss of all the samples from the current rd
+            self.bin_epsilon[b] = (n * cell_mean + self.min_count * global_mean) / (n + self.min_count) - self.margin
 
     def state_dict(self) -> dict:
         return {"bin_edges": self.bin_edges, "bin_epsilon": self.bin_epsilon, "margin": self.margin}

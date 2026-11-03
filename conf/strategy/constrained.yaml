@@ -11,6 +11,7 @@ dual_lr_gamma: 0.9
 dual_lr_stepsize: 500
 n_clusters: 128
 n_steps: 8000
+rank_key: lambda # sort key within each cluster: "lambda" (raw dual variable) or "lambda_per_visit" (lambda / times seen, breaks the visit-count feedback loop)
 
 # lambdanet training
 val_size: 0.2 

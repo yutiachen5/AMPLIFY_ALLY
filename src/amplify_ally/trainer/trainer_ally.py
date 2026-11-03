@@ -144,9 +144,8 @@ def trainer_ally(cfg: DictConfig) -> None:
     )
     dataset = train_dataloader.dataset
     collator = train_dataloader.collate_fn
-    # Cached once: per-sample sequence length, used to look up each batch's
-    # length-conditional epsilon threshold (see LengthBinnedEpsilon below).
-    lengths = np.array([len(s[1]) for s in dataset.samples])
+
+    lengths = np.array([len(s[1]) for s in dataset.samples]) # original len of each sample before getting truncated to max-len, this is used for epsilon
     emb_dataloader = get_emb_dataloader(dataset, collator, **cfg.strategy)
     pg_dataloader, pg_dataset = get_proteingym_dataloader(
         **cfg.dataset.proteingym,
@@ -170,13 +169,9 @@ def trainer_ally(cfg: DictConfig) -> None:
     idx_order = np.arange(len(dataset))
     embeddings = None  # set for rd != 1 (constrained); stays None through round 1
 
-    # Nonparametric (length-conditional) epsilon: replaces the single scalar
-    # epsilon with a per-length-bin threshold refit each round from the
-    # previous round's own real losses. See LengthBinnedEpsilon docstring.
-    # Only meaningful for constrained runs — the unconstrained baseline's
-    # epsilon=1000 sentinel is left untouched.
     length_epsilon = None
-    if cfg.strategy.nonparametric_epsilon and constrained:
+    # epsilon: a seq len-based refit from previous round's own real losses
+    if cfg.strategy.nonparametric_epsilon and constrained: 
         length_epsilon = LengthBinnedEpsilon(
             global_epsilon=cfg.strategy.epsilon,
             n_bins=cfg.strategy.epsilon_n_bins,
@@ -276,14 +271,12 @@ def trainer_ally(cfg: DictConfig) -> None:
                     **cfg.strategy,
                 )
 
-                # Ranking value used for this round's ordering: `lambdas` (real
-                # dual-ascent value where touched, LambdaNet's prediction otherwise) --
-                # the same quantity that also drives the Lagrangian loss.
-                ranking_lambdas = lambdas
+                ranking_lambdas = lambdas # the values used for ranking
 
                 idx_order = compute_sample_order(
                     embeddings=embeddings,
                     lambdas=ranking_lambdas,
+                    flag=flag,
                     seed=cfg.seed,
                     rd=rd,
                     **cfg.strategy,

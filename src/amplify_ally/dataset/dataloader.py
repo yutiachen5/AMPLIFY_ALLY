@@ -109,10 +109,6 @@ def get_mlm_dataloader(
         return DataLoader(
             InMemoryProteinDataset(paths.values()),
             batch_size=batch_size,
-            # Round 1 trains directly off this dataloader with no idx_order override,
-            # so without shuffling it walks the on-disk row order verbatim — for
-            # datasets stored sorted by sequence length, that confines round 1 to one
-            # length extreme instead of a representative sample.
             shuffle=shuffle,
             collate_fn=collator,
             num_workers=num_workers,
@@ -210,17 +206,52 @@ def get_lambdanet_dataloaders(
     }
 
 
+def get_rank_values(
+    lambdas: torch.Tensor,
+    flag: np.ndarray | None = None,
+    rank_key: str = "lambda",
+) -> np.ndarray:
+    """Per-sample value that compute_sample_order sorts by (descending) within each cluster.
+
+    "lambda": the dual variable itself. Every visit adds lr_dual * (loss - eps) to it, so it
+        grows with the visit count and the ranking keeps re-picking the same samples.
+    "lambda_per_visit": lambda / visits for seen samples, i.e. the average violation each
+        visit contributed. Unseen samples only have LambdaNet's prediction of raw lambda,
+        which is rescaled by the seen samples' mean(lambda / visits) / mean(lambda) so both
+        groups are ranked on the same scale.
+    """
+    values = lambdas.to(torch.float32).numpy()
+    if rank_key == "lambda":
+        return values
+    if rank_key != "lambda_per_visit":
+        raise ValueError(f"Unknown rank_key: {rank_key!r} (expected 'lambda' or 'lambda_per_visit')")
+
+    visits = np.asarray(flag, dtype=np.float32)
+    seen = visits > 0
+    if not seen.any():
+        return values
+
+    rank_values = values.copy()
+    rank_values[seen] = values[seen] / visits[seen]
+    mean_seen = values[seen].mean()
+    if mean_seen > 0:
+        rank_values[~seen] = values[~seen] * (rank_values[seen].mean() / mean_seen)
+    return rank_values
+
+
 def compute_sample_order(
     embeddings: torch.Tensor,
     lambdas: torch.Tensor,
+    flag: np.ndarray | None = None,
     seed: int = 42,
     rd: int = 2,
     n_clusters: int = 512,
     batch_size_kmeans: int = 1024,
     epsilon: int = 2,
+    rank_key: str = "lambda",
     **kwargs,
 ) -> np.ndarray:
-    """Compute the index ordering for the next round (clustering + lambda sort).
+    """Compute the index ordering for the next round (clustering + sort by rank value, see get_rank_values).
     Must run on a single process only.
 
     Returns:
@@ -231,6 +262,8 @@ def compute_sample_order(
         # Fold in `rd` so the permutation differs each round instead of repeating cfg.seed.
         rng = np.random.default_rng(seed + rd - 2)
         return rng.permutation(np.arange(len(lambdas)))
+
+    rank_values = get_rank_values(lambdas, flag, rank_key)
 
     kmeans_mdl = MiniBatchKMeans(
         n_clusters=n_clusters,
@@ -245,7 +278,7 @@ def compute_sample_order(
     gc.collect()
 
     sorted_triplets = sorted(
-        zip(clusters, lambdas.to(torch.float32).numpy(), range(len(clusters))),
+        zip(clusters, rank_values, range(len(clusters))),
         key=lambda t: (t[0], -t[1])
     )
     sorted_clusters, sorted_lambdas, sorted_idxs = zip(*sorted_triplets)
