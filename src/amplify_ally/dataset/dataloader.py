@@ -210,6 +210,8 @@ def get_rank_values(
     lambdas: torch.Tensor,
     flag: np.ndarray | None = None,
     rank_key: str = "lambda",
+    seed: int = 42,
+    rd: int = 2,
 ) -> np.ndarray:
     """Per-sample value that compute_sample_order sorts by (descending) within each cluster.
 
@@ -219,12 +221,19 @@ def get_rank_values(
         visit contributed. Unseen samples only have LambdaNet's prediction of raw lambda,
         which is rescaled by the seen samples' mean(lambda / visits) / mean(lambda) so both
         groups are ranked on the same scale.
+    "random": uniform noise, redrawn each round. Control that keeps the cluster round-robin
+        and the lambda-weighted loss but removes lambda from sample selection.
     """
+    if rank_key == "random":
+        # Fold in `rd` so the within-cluster order differs each round, like the unconstrained permutation.
+        rng = np.random.default_rng(seed + rd - 2)
+        return rng.random(len(lambdas)).astype(np.float32)
+
     values = lambdas.to(torch.float32).numpy()
     if rank_key == "lambda":
         return values
     if rank_key != "lambda_per_visit":
-        raise ValueError(f"Unknown rank_key: {rank_key!r} (expected 'lambda' or 'lambda_per_visit')")
+        raise ValueError(f"Unknown rank_key: {rank_key!r} (expected 'lambda', 'lambda_per_visit' or 'random')")
 
     visits = np.asarray(flag, dtype=np.float32)
     seen = visits > 0
@@ -263,7 +272,7 @@ def compute_sample_order(
         rng = np.random.default_rng(seed + rd - 2)
         return rng.permutation(np.arange(len(lambdas)))
 
-    rank_values = get_rank_values(lambdas, flag, rank_key)
+    rank_values = get_rank_values(lambdas, flag, rank_key, seed, rd)
 
     kmeans_mdl = MiniBatchKMeans(
         n_clusters=n_clusters,
