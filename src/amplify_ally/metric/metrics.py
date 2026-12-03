@@ -50,7 +50,7 @@ class Metrics(defaultdict):
         )
 
     def log(self, accelerator: Accelerator, json_path: str, model=None):
-        pg_scc = self.pop("proteingym_scc", None) # this is only on the main process not other devices
+        pg_scores = {k: self.pop(k) for k in list(self.keys()) if k.startswith("proteingym_scc_")} # main process only, not distributed tensors
 
         # Aggregate ALL metrics across devices (only required for local counters!)
         metrics_agg = Tensor(list(self.values())).to(accelerator.device, non_blocking=True)
@@ -97,10 +97,12 @@ class Metrics(defaultdict):
             if eval_set in self.best_val_ppl and self._is_better(eval_set, metrics_log[f"{eval_set}_val_perplexity"]):
                 self._save_best(eval_set, metrics_log[f"{eval_set}_val_perplexity"], accelerator, model)
 
-        if pg_scc is not None:
-            metrics_log["proteingym_scc"] = pg_scc
-            if self._is_better("pg", pg_scc):
-                self._save_best("pg", pg_scc, accelerator, model)
+        if pg_scores:
+            for k, v in pg_scores.items():
+                metrics_log[k] = v
+            pg_scc_all = pg_scores.get("proteingym_scc_all", next(iter(pg_scores.values())))
+            if self._is_better("pg", pg_scc_all):
+                self._save_best("pg", pg_scc_all, accelerator, model)
 
         # Log the metrics
         accelerator.log(metrics_log)

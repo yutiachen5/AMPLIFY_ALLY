@@ -147,12 +147,14 @@ def trainer_ally(cfg: DictConfig) -> None:
 
     lengths = np.array([len(s[1]) for s in dataset.samples]) # original len of each sample before getting truncated to max-len, this is used for epsilon
     emb_dataloader = get_emb_dataloader(dataset, collator, **cfg.strategy)
-    pg_dataloader, pg_dataset = get_proteingym_dataloader(
-        **cfg.dataset.proteingym,
-        **cfg.tokenizer,
-        **cfg.trainer.train,
-        **cfg.strategy,
-    )
+    _pg_cfg = cfg.dataset.proteingym
+    if any(isinstance(v, dict) for v in _pg_cfg.values()):
+        pg_loaders = {
+            name: get_proteingym_dataloader(**task_cfg, **cfg.tokenizer, **cfg.trainer.train, **cfg.strategy)
+            for name, task_cfg in _pg_cfg.items()
+        }
+    else:
+        pg_loaders = {"all": get_proteingym_dataloader(**_pg_cfg, **cfg.tokenizer, **cfg.trainer.train, **cfg.strategy)}
 
     # Constrained learning or not
     constrained = (cfg.strategy.epsilon != 1000)
@@ -453,15 +455,16 @@ def trainer_ally(cfg: DictConfig) -> None:
 
                 if metrics["num_steps"] % cfg.trainer.pg_eval_steps == 0:
                     if accelerator.is_main_process:
-                        proteingym_scc = evaluate_proteingym(
-                            model=accelerator.unwrap_model(model),
-                            dataloader=pg_dataloader,
-                            dataset=pg_dataset,
-                            device=accelerator.device,
-                            pad_token_id=cfg.tokenizer.pad_token_id,
-                            dtype=dtype_pad_mask,
-                        )
-                        metrics["proteingym_scc"] = proteingym_scc
+                        for pg_name, (pg_dl, pg_ds) in pg_loaders.items():
+                            scc = evaluate_proteingym(
+                                model=accelerator.unwrap_model(model),
+                                dataloader=pg_dl,
+                                dataset=pg_ds,
+                                device=accelerator.device,
+                                pad_token_id=cfg.tokenizer.pad_token_id,
+                                dtype=dtype_pad_mask,
+                            )
+                            metrics[f"proteingym_scc_{pg_name}"] = scc
                     accelerator.wait_for_everyone()
 
                 # Log metrics
