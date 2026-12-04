@@ -9,9 +9,9 @@ validation:
     uniprot: data/mila/uniprot_dev.csv
     pdb: data/mila/scop_dev.csv
     oas: data/mila/oas_dev.csv
-    uniref50_hard: data/mila/val_uniref50_hard.csv
-    uniref50_medium: data/mila/val_uniref50_medium.csv
-    uniref50_easy: data/mila/val_uniref50_easy.csv
+    uniref50_hard: data/val/val_uniref50_hard.csv
+    uniref50_medium: data/val/val_uniref50_medium.csv
+    uniref50_easy: data/val/val_uniref50_easy.csv
 
 proteingym:
   all:
