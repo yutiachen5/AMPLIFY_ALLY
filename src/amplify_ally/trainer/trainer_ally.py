@@ -148,7 +148,7 @@ def trainer_ally(cfg: DictConfig) -> None:
     lengths = np.array([len(s[1]) for s in dataset.samples]) # original len of each sample before getting truncated to max-len, this is used for epsilon
     emb_dataloader = get_emb_dataloader(dataset, collator, **cfg.strategy)
     _pg_cfg = cfg.dataset.proteingym
-    if any(isinstance(v, dict) for v in _pg_cfg.values()):
+    if any(isinstance(v, DictConfig) for v in _pg_cfg.values()):
         pg_loaders = {
             name: get_proteingym_dataloader(**task_cfg, **cfg.tokenizer, **cfg.trainer.train, **cfg.strategy)
             for name, task_cfg in _pg_cfg.items()
