@@ -5,7 +5,12 @@ train:
 
 validation:
   samples_before_next_set: null
-  paths: {uniprot: data/mila/uniprot_dev.csv, pdb: data/mila/scop_dev.csv, oas: data/mila/oas_dev.csv, uniref20: data/val/val_uniref20.csv}
+  paths: 
+    uniprot: data/mila/uniprot_dev.csv
+    pdb: data/mila/scop_dev.csv
+    oas: data/mila/oas_dev.csv
+    uniref20: data/val/val_uniref20.csv
+    top-lambda: data/val/val_top_lambdas.csv
 
 proteingym:
   DMS_reference_file_path: downstream_tasks/ProteinGym/DMS_substitutions.csv
