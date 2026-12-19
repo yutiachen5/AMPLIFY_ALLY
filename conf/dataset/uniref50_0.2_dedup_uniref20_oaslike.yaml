@@ -1,0 +1,23 @@
+train:
+  samples_before_next_set: null
+  paths: {uniref50: data/mila/uniref50_train_0.2_combined_oaslike_heldout.csv}
+
+
+validation:
+  samples_before_next_set: null
+  paths:
+    uniprot: data/mila/uniprot_dev.csv
+    pdb: data/mila/scop_dev.csv
+    oas: data/mila/oas_dev.csv
+    # --- OAS-likeness axes -------------------------------------------------
+    oaslike-random: data/val/val_oaslike_random.csv   # control, no axis matched
+    oaslike-len: data/val/val_oaslike_len.csv         # length only
+    oaslike-comp: data/val/val_oaslike_comp.csv       # + composition
+    oaslike-dense: data/val/val_oaslike_dense.csv     # + redundancy
+    oaslike-all: data/val/val_oaslike_all.csv         # combined
+    oaslike-ig: data/val/val_oaslike_ig.csv           # antibody content (confounded)
+
+proteingym:
+  DMS_reference_file_path: downstream_tasks/ProteinGym/DMS_substitutions.csv
+  DMS_data_dir: downstream_tasks/ProteinGym/DMS_ProteinGym_substitutions
+  excluded_indices: [73, 124, 181, 182] # exclude long assays during pretraining, set to [] if including everything
